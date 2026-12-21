@@ -1,0 +1,16 @@
+<CodeBlock language="tcl" editable>
+## Board configuration
+set_property CFGBVS VCCO [current_design]
+set_property CONFIG_VOLTAGE 3.3 [current_design]
+
+50 MHz clock
+set_property PACKAGE_PIN N11 [get_ports clk]
+set_property IOSTANDARD LVCMOS33 [get_ports clk]
+create_clock -period 20.000 -name sys_clk [get_ports clk]
+Onboard buzzer
+set_property PACKAGE_PIN K12 [get_ports buzzer]
+set_property IOSTANDARD LVCMOS33 [get_ports buzzer]
+Onboard LM35 - VAUX7
+set_property PACKAGE_PIN C1 [get_ports vauxp7]
+set_property PACKAGE_PIN B1 [get_ports vauxn7]
+</CodeBlock>
