@@ -1,0 +1,50 @@
+# ==========================================
+# EDGE ARTIX-7 XC7A35T
+# APB4 FPGA TOP LEVEL CONSTRAINTS
+# ==========================================
+
+# 50 MHz clock
+set_property PACKAGE_PIN N11 [get_ports CLK50]
+set_property IOSTANDARD LVCMOS33 [get_ports CLK50]
+create_clock -period 20.000 -name CLK50 [get_ports CLK50]
+
+# ==========================================
+# SLIDE SWITCHES SW3-SW10
+# ==========================================
+
+set_property PACKAGE_PIN L5 [get_ports {SW[0]}]
+set_property PACKAGE_PIN L4 [get_ports {SW[1]}]
+set_property PACKAGE_PIN M4 [get_ports {SW[2]}]
+set_property PACKAGE_PIN M2 [get_ports {SW[3]}]
+set_property PACKAGE_PIN M1 [get_ports {SW[4]}]
+set_property PACKAGE_PIN N3 [get_ports {SW[5]}]
+set_property PACKAGE_PIN N2 [get_ports {SW[6]}]
+set_property PACKAGE_PIN N1 [get_ports {SW[7]}]
+
+# ==========================================
+# USER LEDs D3-D19
+# ==========================================
+
+set_property PACKAGE_PIN J3  [get_ports {LED[0]}]
+set_property PACKAGE_PIN H3  [get_ports {LED[1]}]
+set_property PACKAGE_PIN J1  [get_ports {LED[2]}]
+set_property PACKAGE_PIN K1  [get_ports {LED[3]}]
+set_property PACKAGE_PIN L3  [get_ports {LED[4]}]
+set_property PACKAGE_PIN L2  [get_ports {LED[5]}]
+set_property PACKAGE_PIN K3  [get_ports {LED[6]}]
+set_property PACKAGE_PIN K2  [get_ports {LED[7]}]
+set_property PACKAGE_PIN K5  [get_ports {LED[8]}]
+set_property PACKAGE_PIN P6  [get_ports {LED[9]}]
+set_property PACKAGE_PIN R7  [get_ports {LED[10]}]
+set_property PACKAGE_PIN R6  [get_ports {LED[11]}]
+set_property PACKAGE_PIN T5  [get_ports {LED[12]}]
+set_property PACKAGE_PIN R5  [get_ports {LED[13]}]
+set_property PACKAGE_PIN T10 [get_ports {LED[14]}]
+set_property PACKAGE_PIN T9  [get_ports {LED[15]}]
+
+# ==========================================
+# I/O STANDARD
+# ==========================================
+
+set_property IOSTANDARD LVCMOS33 [get_ports {SW[*]}]
+set_property IOSTANDARD LVCMOS33 [get_ports {LED[*]}]
