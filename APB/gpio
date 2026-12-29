@@ -1,0 +1,147 @@
+`timescale 1ns / 1ps
+//////////////////////////////////////////////////////////////////////////////////
+// Company: 
+// Engineer: 
+// 
+// Create Date: 29.12.2026 11:49:35
+// Design Name: 
+// Module Name: gpio_1
+// Project Name: 
+// Target Devices: 
+// Tool Versions: 
+// Description: 
+// 
+// Dependencies: 
+// 
+// Revision:
+// Revision 0.01 - File Created
+// Additional Comments:
+// 
+//////////////////////////////////////////////////////////////////////////////////
+
+module apb4_gpio (
+    input  logic        PCLK,
+    input  logic        PRESETn,
+
+    // APB4 signals
+    input  logic [31:0] PADDR,
+    input  logic        PSEL,
+    input  logic        PENABLE,
+    input  logic        PWRITE,
+    input  logic [31:0] PWDATA,
+    input  logic [3:0]  PSTRB,
+
+    output logic [31:0] PRDATA,
+    output logic        PREADY,
+    output logic        PSLVERR,
+
+    // GPIO signals
+    input  logic [31:0] GPIO_IN,
+    output logic [31:0] GPIO_OUT,
+    output logic [31:0] GPIO_DIR
+);
+
+    logic [31:0] data_reg;
+    logic [31:0] direction_reg;
+
+    logic valid_address;
+
+    // Address decoding and APB read response
+    always_comb begin
+
+        PRDATA = 32'h00000000;
+        valid_address = 1'b1;
+
+        case (PADDR[11:0])
+
+            12'h000: PRDATA = data_reg;
+
+            12'h004: PRDATA = direction_reg;
+
+            12'h008: PRDATA = GPIO_IN;
+
+            default: begin
+                PRDATA = 32'h00000000;
+                valid_address = 1'b0;
+            end
+
+        endcase
+    end
+
+    // APB response signals
+    always_comb begin
+
+        PREADY = PSEL;
+
+        PSLVERR = 1'b0;
+
+        if (PSEL && PENABLE) begin
+            if (!valid_address)
+                PSLVERR = 1'b1;
+
+            // INPUT register is read-only
+            else if (PWRITE && PADDR[11:0] == 12'h008)
+                PSLVERR = 1'b1;
+        end
+
+    end
+
+    // GPIO register write logic
+    always_ff @(posedge PCLK or negedge PRESETn) begin
+
+        if (!PRESETn) begin
+
+            data_reg      <= 32'h00000000;
+            direction_reg <= 32'h00000000;
+
+        end
+        else if (PSEL && PENABLE && PREADY && PWRITE &&
+                 !PSLVERR) begin
+
+            case (PADDR[11:0])
+
+                // DATA register
+                12'h000: begin
+                    if (PSTRB[0])
+                        data_reg[7:0] <= PWDATA[7:0];
+
+                    if (PSTRB[1])
+                        data_reg[15:8] <= PWDATA[15:8];
+
+                    if (PSTRB[2])
+                        data_reg[23:16] <= PWDATA[23:16];
+
+                    if (PSTRB[3])
+                        data_reg[31:24] <= PWDATA[31:24];
+                end
+
+                // DIRECTION register
+                12'h004: begin
+                    if (PSTRB[0])
+                        direction_reg[7:0] <= PWDATA[7:0];
+
+                    if (PSTRB[1])
+                        direction_reg[15:8] <= PWDATA[15:8];
+
+                    if (PSTRB[2])
+                        direction_reg[23:16] <= PWDATA[23:16];
+
+                    if (PSTRB[3])
+                        direction_reg[31:24] <= PWDATA[31:24];
+                end
+
+                default: begin
+                    // No write
+                end
+
+            endcase
+
+        end
+
+    end
+
+    // GPIO outputs
+    assign GPIO_OUT = data_reg;
+    assign GPIO_DIR = direction_reg;
+
+endmodule
