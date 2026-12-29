@@ -1,0 +1,497 @@
+`timescale 1ns / 1ps
+//////////////////////////////////////////////////////////////////////////////////
+// Company: 
+// Engineer: 
+// 
+// Create Date: 29.12.2026 13:30:25
+// Design Name: 
+// Module Name: APB4_tb
+// Project Name: 
+// Target Devices: 
+// Tool Versions: 
+// Description: 
+// 
+// Dependencies: 
+// 
+// Revision:
+// Revision 0.01 - File Created
+// Additional Comments:
+// 
+//////////////////////////////////////////////////////////////////////////////////
+`timescale 1ns/1ps
+
+module tb_apb4_complete;
+
+    logic PCLK, PRESETn;
+
+    logic [31:0] PADDR;
+    logic PSEL, PENABLE, PWRITE;
+    logic [31:0] PWDATA;
+    logic [3:0] PSTRB;
+
+    logic [31:0] PRDATA;
+    logic PREADY, PSLVERR;
+
+    logic [31:0] GPIO_IN;
+    logic [31:0] GPIO_OUT, GPIO_DIR;
+
+    logic TIMER_IRQ;
+
+    logic [31:0] UART_TXDATA;
+    logic [31:0] UART_BAUD_DIV;
+    logic [31:0] UART_CONTROL;
+
+    integer pass_count = 0;
+    integer fail_count = 0;
+
+    logic error;
+    logic [31:0] read_data;
+
+    // Integrated DUT
+    apb4_subsystem dut (
+        .PCLK          (PCLK),
+        .PRESETn       (PRESETn),
+
+        .PADDR         (PADDR),
+        .PSEL          (PSEL),
+        .PENABLE       (PENABLE),
+        .PWRITE        (PWRITE),
+        .PWDATA        (PWDATA),
+        .PSTRB         (PSTRB),
+
+        .PRDATA        (PRDATA),
+        .PREADY        (PREADY),
+        .PSLVERR       (PSLVERR),
+
+        .GPIO_IN       (GPIO_IN),
+        .GPIO_OUT      (GPIO_OUT),
+        .GPIO_DIR      (GPIO_DIR),
+
+        .TIMER_IRQ     (TIMER_IRQ),
+
+        .UART_TXDATA   (UART_TXDATA),
+        .UART_BAUD_DIV (UART_BAUD_DIV),
+        .UART_CONTROL  (UART_CONTROL)
+    );
+
+    // 50 MHz clock
+    initial PCLK = 0;
+    always #10 PCLK = ~PCLK;
+
+    // ------------------------------------------------
+    // APB WRITE TASK
+    // ------------------------------------------------
+    task automatic apb_write(
+        input logic [31:0] addr,
+        input logic [31:0] data,
+        input logic [3:0] strb,
+        output logic err
+    );
+        begin
+            @(negedge PCLK);
+
+            // Setup phase
+            PADDR   = addr;
+            PWDATA  = data;
+            PSTRB   = strb;
+            PWRITE  = 1;
+            PSEL    = 1;
+            PENABLE = 0;
+
+            @(negedge PCLK);
+
+            // Access phase
+            PENABLE = 1;
+
+            #1;
+            err = PSLVERR;
+
+            // Complete access at rising edge
+            @(posedge PCLK);
+            #1;
+
+            @(negedge PCLK);
+
+            PSEL    = 0;
+            PENABLE = 0;
+            PWRITE  = 0;
+            PADDR   = 0;
+            PWDATA  = 0;
+            PSTRB   = 0;
+        end
+    endtask
+
+    // ------------------------------------------------
+    // APB READ TASK
+    // ------------------------------------------------
+    task automatic apb_read(
+        input logic [31:0] addr,
+        output logic [31:0] data,
+        output logic err
+    );
+        begin
+            @(negedge PCLK);
+
+            // Setup phase
+            PADDR   = addr;
+            PWRITE  = 0;
+            PSTRB   = 0;
+            PSEL    = 1;
+            PENABLE = 0;
+
+            @(negedge PCLK);
+
+            // Access phase
+            PENABLE = 1;
+
+            #1;
+            data = PRDATA;
+            err  = PSLVERR;
+
+            @(posedge PCLK);
+            #1;
+
+            @(negedge PCLK);
+
+            PSEL    = 0;
+            PENABLE = 0;
+            PADDR   = 0;
+        end
+    endtask
+
+    // ------------------------------------------------
+    // RESULT CHECK TASK
+    // ------------------------------------------------
+    task automatic check_result(
+        input logic condition,
+        input string test_name
+    );
+        begin
+            if (condition === 1'b1) begin
+                pass_count = pass_count + 1;
+                $display("PASS: %s", test_name);
+            end
+            else begin
+                fail_count = fail_count + 1;
+                $display("FAIL: %s", test_name);
+            end
+        end
+    endtask
+
+    // ------------------------------------------------
+    // MAIN TEST
+    // ------------------------------------------------
+    initial begin
+
+        // Initial values
+        PRESETn = 0;
+        PADDR = 0;
+        PSEL = 0;
+        PENABLE = 0;
+        PWRITE = 0;
+        PWDATA = 0;
+        PSTRB = 0;
+        GPIO_IN = 0;
+
+        $display("");
+        $display("========================================");
+        $display(" APB4 COMPLETE VERIFICATION START");
+        $display("========================================");
+
+        // Reset
+        repeat (3) @(negedge PCLK);
+        PRESETn = 1;
+        repeat (2) @(negedge PCLK);
+
+        // TEST 1: GPIO reset value
+        check_result(
+            GPIO_OUT === 32'h00000000,
+            "GPIO reset value"
+        );
+
+        // TEST 2: GPIO full-word write
+        apb_write(
+            32'h00000000,
+            32'h12345678,
+            4'b1111,
+            error
+        );
+
+        check_result(
+            !error && GPIO_OUT === 32'h12345678,
+            "GPIO full-word write"
+        );
+
+        // TEST 3: GPIO full-word read
+        apb_read(32'h00000000, read_data, error);
+
+        check_result(
+            !error && read_data === 32'h12345678,
+            "GPIO full-word read"
+        );
+
+        // TEST 4: GPIO lower byte strobe
+        apb_write(
+            32'h00000000,
+            32'h000000AA,
+            4'b0001,
+            error
+        );
+
+        check_result(
+            !error && GPIO_OUT === 32'h123456AA,
+            "GPIO lower byte strobe"
+        );
+
+        // TEST 5: GPIO upper byte strobe
+        apb_write(
+            32'h00000000,
+            32'hBB000000,
+            4'b1000,
+            error
+        );
+
+        check_result(
+            !error && GPIO_OUT === 32'hBB3456AA,
+            "GPIO upper byte strobe"
+        );
+
+        // TEST 6: GPIO direction write
+        apb_write(
+            32'h00000004,
+            32'hFFFFFFFF,
+            4'b1111,
+            error
+        );
+
+        check_result(
+            !error && GPIO_DIR === 32'hFFFFFFFF,
+            "GPIO direction register"
+        );
+
+        // TEST 7: GPIO external input read
+        GPIO_IN = 32'hA5A55A5A;
+        apb_read(32'h00000008, read_data, error);
+
+        check_result(
+            !error && read_data === 32'hA5A55A5A,
+            "GPIO external input read"
+        );
+
+        // TEST 8: GPIO input is read-only
+        apb_write(
+            32'h00000008,
+            32'hFFFFFFFF,
+            4'b1111,
+            error
+        );
+
+        check_result(
+            error,
+            "GPIO input write protection"
+        );
+
+        // TEST 9: Timer compare register
+        apb_write(
+            32'h00001008,
+            32'd5,
+            4'b1111,
+            error
+        );
+
+        apb_read(32'h00001008, read_data, error);
+
+        check_result(
+            !error && read_data === 32'd5,
+            "Timer compare register"
+        );
+
+        // TEST 10: Timer counter write
+        apb_write(
+            32'h00001004,
+            32'd0,
+            4'b1111,
+            error
+        );
+
+        apb_read(32'h00001004, read_data, error);
+
+        check_result(
+            !error && read_data === 32'd0,
+            "Timer counter register"
+        );
+
+        // TEST 11: Timer starts and generates interrupt
+        apb_write(
+            32'h00001000,
+            32'd1,
+            4'b1111,
+            error
+        );
+
+        repeat (8) @(negedge PCLK);
+
+        check_result(
+            TIMER_IRQ === 1'b1,
+            "Timer compare interrupt"
+        );
+
+        // TEST 12: Timer status register
+        apb_read(32'h0000100C, read_data, error);
+
+        check_result(
+            !error && read_data[0] === 1'b1,
+            "Timer status flag"
+        );
+
+        // TEST 13: Stop timer
+        apb_write(
+            32'h00001000,
+            32'd0,
+            4'b1111,
+            error
+        );
+
+        // TEST 14: Clear timer interrupt
+        apb_write(
+            32'h0000100C,
+            32'd1,
+            4'b0001,
+            error
+        );
+
+        check_result(
+            TIMER_IRQ === 1'b0,
+            "Timer interrupt clear"
+        );
+
+        // TEST 15: UART reset value
+        check_result(
+            UART_TXDATA === 32'h00000000,
+            "UART DATA reset value"
+        );
+
+        // TEST 16: UART data write
+        apb_write(
+            32'h00002000,
+            32'h00000041,
+            4'b1111,
+            error
+        );
+
+        check_result(
+            !error && UART_TXDATA === 32'h00000041,
+            "UART DATA write"
+        );
+
+        // TEST 17: UART data read
+        apb_read(32'h00002000, read_data, error);
+
+        check_result(
+            !error && read_data === 32'h00000041,
+            "UART DATA read"
+        );
+
+        // TEST 18: UART baud divisor
+        apb_write(
+            32'h00002008,
+            32'd54,
+            4'b1111,
+            error
+        );
+
+        check_result(
+            !error && UART_BAUD_DIV === 32'd54,
+            "UART baud divisor"
+        );
+
+        // TEST 19: UART control
+        apb_write(
+            32'h0000200C,
+            32'd1,
+            4'b1111,
+            error
+        );
+
+        check_result(
+            !error && UART_CONTROL === 32'd1,
+            "UART control register"
+        );
+
+        // TEST 20: UART status read
+        apb_read(32'h00002004, read_data, error);
+
+        check_result(
+            !error && read_data === 32'd1,
+            "UART status register"
+        );
+
+        // TEST 21: UART status write protection
+        apb_write(
+            32'h00002004,
+            32'h00000000,
+            4'b1111,
+            error
+        );
+
+        check_result(
+            error,
+            "UART status write protection"
+        );
+
+        // TEST 22: Invalid address read
+        apb_read(32'h00003000, read_data, error);
+
+        check_result(
+            error,
+            "Invalid address read error"
+        );
+
+        // TEST 23: Invalid address write
+        apb_write(
+            32'h00003000,
+            32'h12345678,
+            4'b1111,
+            error
+        );
+
+        check_result(
+            error,
+            "Invalid address write error"
+        );
+
+        // TEST 24: Peripheral access disabled
+        @(negedge PCLK);
+        PSEL = 0;
+        PENABLE = 0;
+        PADDR = 0;
+
+        #1;
+
+        check_result(
+            PREADY === 1'b0,
+            "APB idle response"
+        );
+
+        // Final report
+        $display("");
+        $display("========================================");
+        $display(" APB4 VERIFICATION SUMMARY");
+        $display("========================================");
+        $display("TOTAL PASSED = %0d", pass_count);
+        $display("TOTAL FAILED = %0d", fail_count);
+        $display("========================================");
+
+        if (fail_count == 0)
+            $display("ALL APB4 VERIFICATION TESTS PASSED");
+        else
+            $display("APB4 VERIFICATION HAS FAILURES");
+
+        $display("========================================");
+
+        #20;
+        $finish;
+    end
+
+endmodule
+
