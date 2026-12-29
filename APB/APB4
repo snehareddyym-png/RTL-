@@ -1,0 +1,217 @@
+`timescale 1ns / 1ps
+//////////////////////////////////////////////////////////////////////////////////
+// Company: 
+// Engineer: 
+// 
+// Create Date: 29.12.2026 13:27:25
+// Design Name: 
+// Module Name: APB4
+// Project Name: 
+// Target Devices: 
+// Tool Versions: 
+// Description: 
+// 
+// Dependencies: 
+// 
+// Revision:
+// Revision 0.01 - File Created
+// Additional Comments:
+// 
+//////////////////////////////////////////////////////////////////////////////////
+module apb4_fpga_top (
+    input  logic        CLK50,
+    input  logic [7:0]  SW,
+    output logic [15:0] LED
+);
+
+    // ------------------------------------------------
+    // Startup reset: approximately 20 ms at 50 MHz
+    // ------------------------------------------------
+    logic [19:0] startup_count = 20'd0;
+    logic        internal_resetn = 1'b0;
+
+    always_ff @(posedge CLK50) begin
+        if (!internal_resetn) begin
+            if (startup_count == 20'd999999)
+                internal_resetn <= 1'b1;
+            else
+                startup_count <= startup_count + 1'b1;
+        end
+    end
+
+    // ------------------------------------------------
+    // APB master signals
+    // ------------------------------------------------
+    logic [31:0] PADDR;
+    logic        PSEL;
+    logic        PENABLE;
+    logic        PWRITE;
+    logic [31:0] PWDATA;
+    logic [3:0]  PSTRB;
+
+    logic [31:0] PRDATA;
+    logic        PREADY;
+    logic        PSLVERR;
+
+    // GPIO signals
+    logic [31:0] GPIO_IN;
+    logic [31:0] GPIO_OUT;
+    logic [31:0] GPIO_DIR;
+
+    // Timer and UART outputs
+    logic TIMER_IRQ;
+    logic [31:0] UART_TXDATA;
+    logic [31:0] UART_BAUD_DIV;
+    logic [31:0] UART_CONTROL;
+
+    // ------------------------------------------------
+    // APB master FSM
+    // ------------------------------------------------
+    typedef enum logic [2:0] {
+        SETUP_DIR,
+        ACCESS_DIR,
+        SETUP_READ,
+        ACCESS_READ,
+        SETUP_WRITE,
+        ACCESS_WRITE
+    } state_t;
+
+    state_t state;
+
+    logic [7:0] switch_sample;
+
+    // Connect board switches to GPIO inputs
+    assign GPIO_IN = {24'b0, SW};
+
+    // Display GPIO output on LEDs
+    assign LED = GPIO_OUT[15:0];
+
+    // APB master output control
+    always_comb begin
+        PADDR   = 32'h00000000;
+        PSEL    = 1'b0;
+        PENABLE = 1'b0;
+        PWRITE  = 1'b0;
+        PWDATA  = 32'h00000000;
+        PSTRB   = 4'b1111;
+
+        case (state)
+
+            // Configure GPIO direction
+            SETUP_DIR: begin
+                PADDR  = 32'h00000004;
+                PSEL   = 1'b1;
+                PWRITE = 1'b1;
+                PWDATA = 32'h0000FFFF;
+            end
+
+            ACCESS_DIR: begin
+                PADDR   = 32'h00000004;
+                PSEL    = 1'b1;
+                PENABLE = 1'b1;
+                PWRITE  = 1'b1;
+                PWDATA  = 32'h0000FFFF;
+            end
+
+            // Read GPIO input register
+            SETUP_READ: begin
+                PADDR = 32'h00000008;
+                PSEL  = 1'b1;
+            end
+
+            ACCESS_READ: begin
+                PADDR   = 32'h00000008;
+                PSEL    = 1'b1;
+                PENABLE = 1'b1;
+            end
+
+            // Write sampled switches to GPIO DATA
+            SETUP_WRITE: begin
+                PADDR  = 32'h00000000;
+                PSEL   = 1'b1;
+                PWRITE = 1'b1;
+                PWDATA = {24'b0, switch_sample};
+            end
+
+            ACCESS_WRITE: begin
+                PADDR   = 32'h00000000;
+                PSEL    = 1'b1;
+                PENABLE = 1'b1;
+                PWRITE  = 1'b1;
+                PWDATA  = {24'b0, switch_sample};
+            end
+
+            default: begin
+            end
+        endcase
+    end
+
+    // APB master state transitions
+    always_ff @(posedge CLK50 or negedge internal_resetn) begin
+        if (!internal_resetn) begin
+            state         <= SETUP_DIR;
+            switch_sample <= 8'h00;
+        end
+        else begin
+            case (state)
+
+                SETUP_DIR:
+                    state <= ACCESS_DIR;
+
+                ACCESS_DIR:
+                    if (PREADY)
+                        state <= SETUP_READ;
+
+                SETUP_READ:
+                    state <= ACCESS_READ;
+
+                ACCESS_READ:
+                    if (PREADY) begin
+                        switch_sample <= PRDATA[7:0];
+                        state <= SETUP_WRITE;
+                    end
+
+                SETUP_WRITE:
+                    state <= ACCESS_WRITE;
+
+                ACCESS_WRITE:
+                    if (PREADY)
+                        state <= SETUP_READ;
+
+                default:
+                    state <= SETUP_DIR;
+
+            endcase
+        end
+    end
+
+    // ------------------------------------------------
+    // APB4 subsystem
+    // ------------------------------------------------
+    apb4_subsystem subsystem (
+        .PCLK         (CLK50),
+        .PRESETn      (internal_resetn),
+
+        .PADDR        (PADDR),
+        .PSEL         (PSEL),
+        .PENABLE      (PENABLE),
+        .PWRITE       (PWRITE),
+        .PWDATA       (PWDATA),
+        .PSTRB        (PSTRB),
+
+        .PRDATA       (PRDATA),
+        .PREADY       (PREADY),
+        .PSLVERR      (PSLVERR),
+
+        .GPIO_IN      (GPIO_IN),
+        .GPIO_OUT     (GPIO_OUT),
+        .GPIO_DIR     (GPIO_DIR),
+
+        .TIMER_IRQ    (TIMER_IRQ),
+
+        .UART_TXDATA  (UART_TXDATA),
+        .UART_BAUD_DIV(UART_BAUD_DIV),
+        .UART_CONTROL (UART_CONTROL)
+    );
+
+endmodule
